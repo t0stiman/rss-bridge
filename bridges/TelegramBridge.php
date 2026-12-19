@@ -3,17 +3,21 @@
 class TelegramBridge extends BridgeAbstract
 {
     const NAME = 'Telegram';
+
     const URI = 'https://t.me';
+
     const DESCRIPTION = 'Returns newest posts from a *public* Telegram channel';
+
     const MAINTAINER = 'VerifiedJoseph';
+
     const PARAMETERS = [[
-            'username' => [
-                'name' => 'Username',
-                'type' => 'text',
-                'required' => true,
-                'exampleValue' => '@rssbridge',
-            ]
-        ]
+        'username' => [
+            'name' => 'Username',
+            'type' => 'text',
+            'required' => true,
+            'exampleValue' => '@rssbridge',
+        ],
+    ],
     ];
 
     const CONFIGURATION = [
@@ -24,28 +28,47 @@ class TelegramBridge extends BridgeAbstract
     ];
 
     const TEST_DETECT_PARAMETERS = [
-        'https://t.me/s/rssbridge' => ['username' => 'rssbridge'],
-        'https://t.me/rssbridge' => ['username' => 'rssbridge'],
-        'http://t.me/rssbridge' => ['username' => 'rssbridge'],
-        'https://telegram.me/s/rssbridge' => ['username' => 'rssbridge'],
-        'https://telegram.me/rssbridge' => ['username' => 'rssbridge'],
-        'http://telegram.me/rssbridge' => ['username' => 'rssbridge'],
-        'http://rssbridge.t.me/' => ['username' => 'rssbridge'],
-        'https://rssbridge.t.me/' => ['username' => 'rssbridge'],
+        'https://t.me/s/rssbridge' => [
+            'username' => 'rssbridge',
+        ],
+        'https://t.me/rssbridge' => [
+            'username' => 'rssbridge',
+        ],
+        'http://t.me/rssbridge' => [
+            'username' => 'rssbridge',
+        ],
+        'https://telegram.me/s/rssbridge' => [
+            'username' => 'rssbridge',
+        ],
+        'https://telegram.me/rssbridge' => [
+            'username' => 'rssbridge',
+        ],
+        'http://telegram.me/rssbridge' => [
+            'username' => 'rssbridge',
+        ],
+        'http://rssbridge.t.me/' => [
+            'username' => 'rssbridge',
+        ],
+        'https://rssbridge.t.me/' => [
+            'username' => 'rssbridge',
+        ],
     ];
 
     const CACHE_TIMEOUT = 60 * 60; // 1h
-    private $feedName = '';
+    private string $feedName = '';
+
     private $feedIcon = '';
 
-    private $enclosures = [];
+    private array $enclosures = [];
+
     private $itemTitle = '';
 
     private const BACKGROUND_IMAGE_REGEX = "/background-image:url\('(.*)'\)/";
 
-    public function collectData()
+    public function collectData(): void
     {
         $pages = 0;
+        $channelTitle = '';
         $url = 'https://t.me/s/' . $this->normalizeUsername();
 
         $max_pages = $this->getOption('max_pages');
@@ -56,13 +79,13 @@ class TelegramBridge extends BridgeAbstract
 
             $dom = getSimpleHTMLDOM($url);
 
-            if (!$this->feedName) {
+            if (! $this->feedName) {
                 $channelTitle = $dom->find('div.tgme_channel_info_header_title span', 0)->plaintext ?? '';
                 $channelTitle = htmlspecialchars_decode($channelTitle, ENT_QUOTES);
                 $this->feedName = $channelTitle . ' (@' . $this->normalizeUsername() . ')';
             }
 
-            if (!$this->feedIcon) {
+            if (! $this->feedIcon) {
                 $photoImg = $dom->find('i.tgme_page_photo_image img', 0);
                 if ($photoImg) {
                     $this->feedIcon = $photoImg->src;
@@ -70,7 +93,7 @@ class TelegramBridge extends BridgeAbstract
             }
 
             $messages = $dom->find('div.tgme_widget_message_wrap.js-widget_message_wrap');
-            if (!$channelTitle && !$messages) {
+            if (! $channelTitle && ! $messages) {
                 throwClientException('Unable to find channel. The channel is non-existing or non-public.');
             }
 
@@ -115,15 +138,9 @@ class TelegramBridge extends BridgeAbstract
         $this->items = array_reverse($this->items);
     }
 
-    private function processContent($messageDiv)
+    private function processContent($messageDiv): string
     {
         $message = '';
-
-        $notSupported = $messageDiv->find('div.message_media_not_supported_wrap', 0);
-        if ($notSupported) {
-            // For unknown reasons, the telegram preview page omits the content of this post
-            $message = (string) $notSupported->innertext;
-        }
 
         if ($messageDiv->find('div.tgme_widget_message_forwarded_from', 0)) {
             $message .= $messageDiv->find('div.tgme_widget_message_forwarded_from', 0)->innertext . '<br><br>';
@@ -132,6 +149,9 @@ class TelegramBridge extends BridgeAbstract
         if ($messageDiv->find('a.tgme_widget_message_reply', 0)) {
             $message .= $this->processReply($messageDiv);
         }
+
+        // The forwarded-from header and the reply quote are not content of this post
+        $headerLength = strlen($message);
 
         if ($messageDiv->find('div.tgme_widget_message_sticker_wrap', 0)) {
             $message .= $this->processSticker($messageDiv);
@@ -173,6 +193,12 @@ class TelegramBridge extends BridgeAbstract
             $message .= $this->processLocation($messageDiv);
         }
 
+        $notSupported = $messageDiv->find('div.message_media_not_supported_wrap', 0);
+        if ($notSupported && strlen($message) === $headerLength) {
+            // For unknown reasons, the telegram preview page omits the content of this post
+            $message .= (string) $notSupported->innertext;
+        }
+
         return $message;
     }
 
@@ -201,7 +227,7 @@ class TelegramBridge extends BridgeAbstract
         return parent::getIcon();
     }
 
-    private function processReply($messageDiv)
+    private function processReply($messageDiv): string
     {
         $reply = $messageDiv->find('a.tgme_widget_message_reply', 0);
         $author = $reply->find('span.tgme_widget_message_author_name', 0)->plaintext;
@@ -224,7 +250,7 @@ EOD;
 
     private function processSticker($messageDiv)
     {
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = '@' . $this->normalizeUsername() . ' posted a sticker';
         }
 
@@ -250,14 +276,14 @@ EOD;
         return '';
     }
 
-    private function processPoll($messageDiv)
+    private function processPoll($messageDiv): string
     {
         $poll = $messageDiv->find('div.tgme_widget_message_poll', 0);
 
         $title = $poll->find('div.tgme_widget_message_poll_question', 0)->plaintext;
         $type = $poll->find('div.tgme_widget_message_poll_type', 0)->plaintext;
 
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = $title;
         }
 
@@ -270,11 +296,11 @@ EOD;
         $pollOptions .= '</ul>';
 
         return <<<EOD
-			{$title}<br><small>$type</small><br>{$pollOptions}
+			{$title}<br><small>{$type}</small><br>{$pollOptions}
 EOD;
     }
 
-    private function processLinkPreview($messageDiv)
+    private function processLinkPreview($messageDiv): string
     {
         $image = '';
         $title = '';
@@ -312,9 +338,9 @@ EOD;
 EOD;
     }
 
-    private function processVideo($messageDiv)
+    private function processVideo($messageDiv): string
     {
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = '@' . $this->normalizeUsername() . ' posted a video';
         }
 
@@ -339,9 +365,9 @@ EOD;
 EOD;
     }
 
-    private function processPhoto($messageDiv)
+    private function processPhoto($messageDiv): string
     {
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = '@' . $this->normalizeUsername() . ' posted a photo';
         }
 
@@ -357,9 +383,9 @@ EOD;
         return $photos;
     }
 
-    private function processNotSupported($messageDiv)
+    private function processNotSupported($messageDiv): string
     {
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = '@' . $this->normalizeUsername() . ' posted a video';
         }
 
@@ -380,11 +406,11 @@ EOD;
 EOD;
     }
 
-    private function processAttachment($messageDiv)
+    private function processAttachment($messageDiv): string
     {
         $attachments = 'File attachments:<br>';
 
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = '@' . $this->normalizeUsername() . ' posted an attachment';
         }
 
@@ -398,9 +424,9 @@ EOD;
         return $attachments;
     }
 
-    private function processLocation($messageDiv)
+    private function processLocation($messageDiv): string
     {
-        if (!$this->itemTitle) {
+        if (! $this->itemTitle) {
             $this->itemTitle = '@' . $this->normalizeUsername() . ' posted a location';
         }
 
@@ -424,14 +450,14 @@ EOD;
         return $text;
     }
 
-    private function normalizeUsername()
+    private function normalizeUsername(): string
     {
         $username = trim($this->getInput('username'));
 
         return ltrim($username, '@');
     }
 
-    public function detectParameters($url)
+    public function detectParameters($url): ?array
     {
         $detectParamsRegex = '/^https?:\/\/(?:(?:t|telegram)\.me\/(?:s\/)?([\w]+)|([\w]+)\.t\.me\/?)$/';
         $params = [];
@@ -440,7 +466,7 @@ EOD;
                 $params['username'] = $matches[1];
             }
 
-            if (isset($matches[2]) && $matches[2] !== '') {
+            if (isset($matches[2])) {
                 $params['username'] = $matches[2];
             }
 
